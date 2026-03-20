@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Bird Ultimate</title>
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    min-height:100vh;
+    background: linear-gradient(135deg,#87CEEB,#98D8E8);
+    font-family: Arial;
+    overflow:hidden;
+}
+
+canvas {
+    border:3px solid #333;
+    border-radius:10px;
+    width:95vw;
+    max-width:400px;
+    height:auto;
+    touch-action: manipulation;
+}
+
+.score, .highscore {
+    position:absolute;
+    left:50%;
+    transform:translateX(-50%);
+    color:white;
+    font-weight:bold;
+}
+
+.score { top:15px; font-size:42px; }
+.highscore { top:65px; font-size:18px; }
+
+.game-over {
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    background:rgba(0,0,0,0.9);
+    color:white;
+    padding:20px;
+    border-radius:15px;
+    text-align:center;
+    display:none;
+    width:80%;
+    max-width:300px;
+}
+
+button, select {
+    padding:10px;
+    margin-top:10px;
+    font-size:16px;
+    border-radius:8px;
+    border:none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="score" id="score">0</div>
+<div class="highscore" id="highscore">Best: 0</div>
+
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+
+<div class="game-over" id="gameOver">
+<h2>Game Over</h2>
+<p>Score: <span id="finalScore">0</span></p>
+
+<select id="difficulty">
+<option value="easy">Easy</option>
+<option value="medium" selected>Medium</option>
+<option value="hard">Hard</option>
+</select>
+
+<br>
+<button onclick="restartGame()">Play Again</button>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const scoreEl = document.getElementById("score");
+const highscoreEl = document.getElementById("highscore");
+const gameOverEl = document.getElementById("gameOver");
+const finalScoreEl = document.getElementById("finalScore");
+const difficultySelect = document.getElementById("difficulty");
+
+// 🔊 Sound
+function playSound(src) {
+    const s = new Audio(src);
+    s.volume = 0.4;
+    s.play();
+}
+
+// 💾 High score
+let highScore = localStorage.getItem("flappyHigh") || 0;
+highscoreEl.textContent = "Best: " + highScore;
+
+// Game variables
+let gameRunning = true;
+let score = 0;
+let gravity = 0.5;
+let jumpPower = -10;
+let pipeSpeed = 3;
+let gap = 150;
+
+let pipes = [];
+let frame = 0;
+
+// 🐦 Bird
+const bird = {
+    x: 80,
+    y: 300,
+    velocity: 0
+};
+
+// 🎮 Difficulty
+function applyDifficulty() {
+    const d = difficultySelect.value;
+
+    if (d === "easy") {
+        pipeSpeed = 2;
+        gap = 180;
+    } else if (d === "medium") {
+        pipeSpeed = 3;
+        gap = 150;
+    } else {
+        pipeSpeed = 4.5;
+        gap = 120;
+    }
+}
+
+// 🐦 Draw Bird (UPDATED)
+function drawBird() {
+    ctx.save();
+    ctx.translate(bird.x, bird.y);
+
+    const flap = Math.sin(frame * 0.4) * 5;
+
+    // Body
+    ctx.fillStyle = "#FFD700";
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wing
+    ctx.fillStyle = "#FFA500";
+    ctx.beginPath();
+    ctx.ellipse(-2, flap, 10, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+    ctx.arc(6, -5, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(8, -4, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Beak
+    ctx.fillStyle = "#FF8C00";
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(20, -3);
+    ctx.lineTo(20, 3);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// Pipes
+function drawPipes() {
+    ctx.fillStyle = "#228B22";
+    pipes.forEach(p => {
+        ctx.fillRect(p.x, 0, p.width, p.top);
+        ctx.fillRect(p.x, canvas.height - p.bottom, p.width, p.bottom);
+    });
+}
+
+// Update
+function update() {
+    if (!gameRunning) return;
+
+    frame++;
+
+    bird.velocity += gravity;
+    bird.y += bird.velocity;
+
+    if (frame % 90 === 0) {
+        const top = Math.random() * 200 + 50;
+
+        pipes.push({
+            x: canvas.width,
+            width: 60,
+            top: top,
+            bottom: canvas.height - top - gap,
+            passed: false
+        });
+    }
+
+    for (let i = pipes.length - 1; i >= 0; i--) {
+        let p = pipes[i];
+        p.x -= pipeSpeed;
+
+        if (!p.passed && p.x < bird.x) {
+            p.passed = true;
+            score++;
+            scoreEl.textContent = score;
+            playSound("https://actions.google.com/sounds/v1/cartoon/pop.ogg");
+        }
+
+        if (p.x + p.width < 0) {
+            pipes.splice(i, 1);
+        }
+
+        if (
+            bird.x + 15 > p.x &&
+            bird.x - 15 < p.x + p.width &&
+            (bird.y - 15 < p.top || bird.y + 15 > canvas.height - p.bottom)
+        ) {
+            gameOver();
+        }
+    }
+
+    if (bird.y > canvas.height || bird.y < 0) gameOver();
+}
+
+// Loop
+function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    drawBird();
+    drawPipes();
+    update();
+
+    requestAnimationFrame(gameLoop);
+}
+
+// Controls
+function jump() {
+    if (gameRunning) {
+        bird.velocity = jumpPower;
+        playSound("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+    }
+}
+
+function gameOver() {
+    gameRunning = false;
+    playSound("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+
+    finalScoreEl.textContent = score;
+    gameOverEl.style.display = "block";
+
+    if (score > highScore) {
+        highScore = score;
+        localStorage.setItem("flappyHigh", highScore);
+        highscoreEl.textContent = "Best: " + highScore;
+    }
+}
+
+function restartGame() {
+    applyDifficulty();
+
+    gameRunning = true;
+    score = 0;
+    bird.y = 300;
+    bird.velocity = 0;
+    pipes = [];
+    frame = 0;
+
+    scoreEl.textContent = "0";
+    gameOverEl.style.display = "none";
+}
+
+// Controls (PC + Mobile)
+document.addEventListener("keydown", e => {
+    if (e.code === "Space") {
+        e.preventDefault();
+        jump();
+    }
+});
+
+canvas.addEventListener("click", jump);
+canvas.addEventListener("touchstart", e => {
+    e.preventDefault();
+    jump();
+}, { passive: false });
+
+// Start
+applyDifficulty();
+gameLoop();
+</script>
+
+</body>
+</html>
